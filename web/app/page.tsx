@@ -1,17 +1,34 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, Strategy, RunResult } from "@/lib/api";
+import { api, Strategy, RunResult, RegimeResult } from "@/lib/api";
 import { ActionBadge, SourceBadge } from "@/components/ActionBadge";
+
+const REGIME_LABELS: Record<string, { label: string; cls: string }> = {
+  bull:     { label: "多頭", cls: "bg-green-900/40 text-green-300 border-green-700/50" },
+  sideways: { label: "盤整", cls: "bg-yellow-900/40 text-yellow-300 border-yellow-700/50" },
+  bear:     { label: "空頭", cls: "bg-red-900/40 text-red-300 border-red-700/50" },
+};
+
+function RegimeBadge({ regime }: { regime: string }) {
+  const r = REGIME_LABELS[regime] ?? { label: regime, cls: "bg-gray-700/40 text-gray-300 border-line" };
+  return (
+    <span className={`inline-block px-3 py-1 rounded-full border text-xs font-semibold ${r.cls}`}>
+      {r.label}
+    </span>
+  );
+}
 
 export default function Dashboard() {
   const [strategies, setStrategies] = useState<Strategy[]>([]);
   const [picked, setPicked] = useState<string>("default");
   const [market, setMarket] = useState<any>(null);
+  const [regime, setRegime] = useState<RegimeResult | null>(null);
   const [watchCount, setWatchCount] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
   const [run, setRun] = useState<RunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     api.listStrategies().then((d) => {
@@ -20,6 +37,7 @@ export default function Dashboard() {
       else if (d.strategies[0]) setPicked(d.strategies[0].id);
     });
     api.getMarket().then(setMarket).catch(() => setMarket(null));
+    api.getRegime().then(setRegime).catch(() => setRegime(null));
     api.getWatchlist().then((w) => setWatchCount(w.items?.length ?? 0)).catch(() => setWatchCount(null));
   }, []);
 
@@ -64,6 +82,21 @@ export default function Dashboard() {
           <div className="text-xs text-muted">Watchlist</div>
           <div className="text-2xl font-semibold mt-2">{watchCount ?? "—"} 檔</div>
           <div className="text-xs text-muted mt-2">來自 Google Sheet</div>
+        </div>
+        <div className="card">
+          <div className="text-xs text-muted">大盤 Regime</div>
+          <div className="mt-2">
+            {regime ? (
+              <>
+                <RegimeBadge regime={regime.regime} />
+                {regime.as_of && (
+                  <div className="text-xs text-muted mt-2">截至 {regime.as_of}</div>
+                )}
+              </>
+            ) : (
+              <div className="text-muted text-sm mt-2">載入中…</div>
+            )}
+          </div>
         </div>
         <div className="card">
           <div className="text-xs text-muted">可用策略</div>
@@ -111,25 +144,71 @@ export default function Dashboard() {
           </div>
           <div className="text-xs text-muted mb-3">{run.market.note}</div>
           <div className="space-y-2">
-            {run.results.filter((r) => r.action !== "ERROR").map((r) => (
-              <div key={r.stock_id} className="bg-panel2 border border-line rounded-lg p-3 flex items-center gap-3">
-                <ActionBadge action={r.action} />
-                <div className="font-mono w-16">{r.stock_id}</div>
-                <div className="flex-1 truncate">
-                  <div className="text-sm">{r.name}</div>
-                  <div className="text-xs text-muted">
-                    {r.components?.tech_signals?.join(" · ") || "—"}
+            {run.results.filter((r) => r.action !== "ERROR").map((r) => {
+              const isOpen = expanded[r.stock_id];
+              const factors = r.factor_details?.used ?? [];
+              return (
+                <div key={r.stock_id} className="bg-panel2 border border-line rounded-lg overflow-hidden">
+                  <div className="p-3 flex items-center gap-3">
+                    <ActionBadge action={r.action} />
+                    <div className="font-mono w-16">{r.stock_id}</div>
+                    <div className="flex-1 truncate">
+                      <div className="text-sm">{r.name}</div>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        {r.regime && <RegimeBadge regime={r.regime} />}
+                        <div className="text-xs text-muted">
+                          {r.components?.tech_signals?.join(" · ") || "—"}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono">{r.signal_score}</div>
+                      <div className="text-xs text-muted">
+                        {r.components?.composite != null
+                          ? `composite ${(r.components.composite * 100).toFixed(0)}`
+                          : r.components?.backtest_winrate != null
+                          ? `勝率 ${(r.components.backtest_winrate * 100).toFixed(0)}%`
+                          : "—"}
+                      </div>
+                    </div>
+                    {factors.length > 0 && (
+                      <button
+                        onClick={() => setExpanded((prev) => ({ ...prev, [r.stock_id]: !isOpen }))}
+                        className="text-xs text-muted hover:text-text ml-1"
+                      >
+                        {isOpen ? "收" : "展"}
+                      </button>
+                    )}
                   </div>
+                  {isOpen && (
+                    <div className="border-t border-line px-3 pb-3 pt-2 space-y-2">
+                      <div className="text-xs text-muted mb-1">因子分數</div>
+                      {factors.map((f: any) => (
+                        <div key={f.name} className="flex items-center gap-2 text-xs">
+                          <code className="text-accent font-mono bg-panel px-1.5 py-0.5 rounded w-48 truncate">
+                            {f.name}
+                          </code>
+                          <div className="flex-1 bg-panel rounded-full h-1.5">
+                            <div
+                              className="bg-accent h-1.5 rounded-full"
+                              style={{ width: `${(f.score * 100).toFixed(0)}%` }}
+                            />
+                          </div>
+                          <span className="w-10 text-right text-muted">
+                            {(f.score * 100).toFixed(0)}
+                          </span>
+                        </div>
+                      ))}
+                      {r.llm_comment && (
+                        <div className="mt-2 text-xs text-muted bg-panel p-2 rounded leading-relaxed">
+                          {r.llm_comment}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="text-right">
-                  <div className="font-mono">{r.signal_score}</div>
-                  <div className="text-xs text-muted">
-                    勝率 {r.components?.backtest_winrate != null
-                      ? `${(r.components.backtest_winrate * 100).toFixed(0)}%` : "—"}
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

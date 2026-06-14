@@ -198,3 +198,57 @@ def delete_strategy(sid: str) -> bool:
 def param_defaults() -> dict:
     """讓 API / 前端拿預設值用"""
     return dict(_PARAM_DEFAULTS)
+
+
+# ── v2 Schema 支援 ────────────────────────────────────────────────────────────
+
+
+def normalize_strategy_v2(strategy: dict) -> dict:
+    """
+    把 v1 或 v2 策略統一轉成 runtime 用的 v2 格式（不寫回磁碟）。
+    v1 → 用 legacy_params_to_factors() 產 factors list
+    v2 → 驗證 factors list 中的 name 都在 FACTOR_REGISTRY
+    """
+    from .factors import FACTOR_REGISTRY, legacy_params_to_factors  # lazy import
+
+    out = dict(strategy)
+    is_v2 = strategy.get("schema_version") == "v2" or bool(strategy.get("factors"))
+
+    if not is_v2:
+        merged = merge_params(strategy)
+        out["params"] = merged
+        out["factors"] = legacy_params_to_factors(merged)
+        out["schema_version"] = "v2"
+    else:
+        factors = strategy.get("factors") or []
+        unknown = [f["name"] for f in factors if f.get("name") not in FACTOR_REGISTRY]
+        if unknown:
+            raise StrategyError(f"未知因子：{unknown}，請確認已在 FACTOR_REGISTRY")
+        out["schema_version"] = "v2"
+
+    return out
+
+
+def get_current_regime(strategy: dict, ctx) -> str:
+    """
+    讀 ctx.index_df，呼叫 regime_classify，回傳 "bull"/"sideways"/"bear"。
+    若 index_df 為空，回傳 "sideways"（保守）。
+    """
+    from .regime import regime_classify  # lazy import
+
+    index_df = getattr(ctx, "index_df", None)
+    if index_df is None or (hasattr(index_df, "empty") and index_df.empty):
+        return "sideways"
+    return regime_classify(index_df, ctx.as_of)
+
+
+def resolve_params_for_regime(strategy: dict, regime: str) -> dict:
+    """
+    把 regime_overrides 套上去，回傳最終 params dict。
+    沒有 regime_overrides → 直接回原 params。
+    """
+    params = merge_params(strategy)
+    overrides = strategy.get("regime_overrides") or {}
+    regime_specific = overrides.get(regime) or {}
+    params.update(regime_specific)
+    return params

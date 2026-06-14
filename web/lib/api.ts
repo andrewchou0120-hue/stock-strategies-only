@@ -20,6 +20,34 @@ export type RunResult = {
   results: any[];
 };
 
+export type Factor = {
+  name: string;
+  school: string;
+  description?: string;
+  required_data?: string[];
+};
+
+export type RegimeResult = {
+  regime: "bull" | "sideways" | "bear";
+  as_of?: string;
+  error?: string;
+};
+
+export type ResearchJob = {
+  job_id: string;
+  status: "pending" | "running" | "done" | "failed";
+  stock_ids?: string[];
+  as_of?: string;
+  result?: any;
+  error?: string;
+};
+
+export type PerformanceResult = {
+  records: any[];
+  summary: Record<string, any>;
+  error?: string;
+};
+
 async function jfetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
@@ -57,4 +85,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ strategy_id, limit }),
     }),
+  // V2 endpoints
+  getFactors: (school?: string) =>
+    jfetch<{ factors: Factor[] }>(`/api/factors${school ? `?school=${school}` : ""}`),
+  getRegime: () => jfetch<RegimeResult>("/api/regime"),
+  getSignalsLatest: () => jfetch<RunResult & { note?: string }>("/api/signals/latest"),
+  triggerResearch: (stock_ids: string[], as_of?: string, output_path?: string) =>
+    jfetch<ResearchJob>("/api/research", {
+      method: "POST",
+      body: JSON.stringify({ stock_ids, as_of, output_path }),
+    }),
+  getResearchStatus: (job_id: string) =>
+    jfetch<ResearchJob>(`/api/research/status/${job_id}`),
+  getPerformance: () => jfetch<PerformanceResult>("/api/performance"),
 };

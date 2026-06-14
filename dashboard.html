@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>台股選股機器人 Dashboard</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Segoe UI","Microsoft JhengHei",sans-serif;background:#0d1117;color:#e0e0e0;min-height:100vh}
+.header{display:flex;align-items:center;justify-content:space-between;padding:20px 28px;border-bottom:1px solid #21262d}
+.header h1{font-size:1.3rem;color:#f0f0f0;font-weight:600}
+.header-right{display:flex;align-items:center;gap:10px}
+.ts{color:#666;font-size:.78rem}
+.btn{padding:7px 16px;border:none;border-radius:7px;cursor:pointer;font-size:.84rem;font-family:inherit;transition:background .15s}
+.btn-primary{background:#2563eb;color:#fff}.btn-primary:hover{background:#1d4ed8}
+.btn-primary:disabled{background:#374151;color:#6b7280;cursor:not-allowed}
+.btn-sm{padding:5px 12px;font-size:.78rem}
+.container{max-width:1200px;margin:0 auto;padding:24px 28px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:24px}
+.card{background:#161b22;border:1px solid #21262d;border-radius:10px;padding:16px 18px}
+.card .label{font-size:.72rem;color:#8b949e;margin-bottom:6px;letter-spacing:.4px;text-transform:uppercase}
+.card .value{font-size:1.5rem;font-weight:700}
+.card .sub{font-size:.75rem;color:#8b949e;margin-top:4px}
+.pos{color:#3fb950}.neg{color:#f85149}.neutral{color:#e3b341}
+.section{margin-bottom:28px}
+.section-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.section-header h2{font-size:.85rem;color:#8b949e;letter-spacing:.6px;text-transform:uppercase;padding-left:10px;border-left:3px solid #2563eb}
+.toolbar{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+select.input{background:#161b22;border:1px solid #30363d;color:#e0e0e0;border-radius:7px;padding:7px 12px;font-size:.84rem;font-family:inherit;cursor:pointer;min-width:220px}
+select.input:focus{outline:none;border-color:#2563eb}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th{background:#161b22;color:#8b949e;font-weight:500;padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid #21262d}
+th:first-child,th:nth-child(2){text-align:left}
+td{padding:8px 10px;border-bottom:1px solid #161b22;vertical-align:middle}
+td:first-child,td:nth-child(2){text-align:left}
+td:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
+tr:hover td{background:#161b22}
+.badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:.72rem;font-weight:600;letter-spacing:.3px}
+.badge-buy{background:#0d4429;color:#3fb950;border:1px solid #238636}
+.badge-watch{background:#2d2000;color:#e3b341;border:1px solid #9e6a03}
+.badge-skip{background:#1c1f26;color:#8b949e;border:1px solid #30363d}
+.badge-error{background:#2d0000;color:#f85149;border:1px solid #6e2020}
+.badge-bull{background:#0d2b0d;color:#3fb950;border:1px solid #238636}
+.badge-bear{background:#2d0000;color:#f85149;border:1px solid #6e2020}
+.badge-sideways{background:#2d2000;color:#e3b341;border:1px solid #9e6a03}
+.regime-card{display:flex;align-items:center;gap:8px}
+.loading{display:inline-block;width:14px;height:14px;border:2px solid #30363d;border-top-color:#2563eb;border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.empty{color:#8b949e;text-align:center;padding:40px;font-size:.9rem}
+.error-msg{background:#2d0000;border:1px solid #6e2020;color:#f85149;border-radius:8px;padding:12px 16px;font-size:.85rem;margin-bottom:16px}
+.factor-bar-wrap{margin-top:8px;max-width:320px}
+.factor-row{display:flex;align-items:center;gap:8px;font-size:.75rem;margin-bottom:4px}
+.factor-row code{color:#79c0ff;font-family:monospace;min-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.factor-bar-bg{flex:1;background:#21262d;border-radius:4px;height:5px}
+.factor-bar-fg{background:#2563eb;height:5px;border-radius:4px;transition:width .3s}
+.factor-score{color:#8b949e;min-width:28px;text-align:right}
+.expand-btn{background:none;border:none;color:#8b949e;cursor:pointer;font-size:.75rem;padding:2px 6px;border-radius:4px}
+.expand-btn:hover{color:#e0e0e0;background:#21262d}
+details>summary{cursor:pointer;list-style:none}
+details>summary::-webkit-details-marker{display:none}
+.llm-comment{background:#1c2128;border:1px solid #30363d;border-radius:6px;padding:10px 12px;font-size:.78rem;color:#8b949e;line-height:1.6;margin-top:8px}
+.score-cell{font-weight:600}
+.score-high{color:#3fb950}.score-mid{color:#e3b341}.score-low{color:#8b949e}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>📈 台股選股機器人 V3.4</h1>
+  <div class="header-right">
+    <span class="ts" id="last-update">—</span>
+    <button class="btn btn-primary btn-sm" onclick="refreshAll()">↻ 重新整理</button>
+  </div>
+</div>
+
+<div class="container">
+  <div id="error-banner" class="error-msg" style="display:none"></div>
+
+  <!-- Summary cards -->
+  <div class="cards">
+    <div class="card">
+      <div class="label">大盤狀態</div>
+      <div class="value" id="market-status">—</div>
+      <div class="sub" id="market-note">載入中…</div>
+    </div>
+    <div class="card">
+      <div class="label">大盤 Regime</div>
+      <div class="regime-card" id="regime-card">
+        <div class="value">—</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">BUY 訊號</div>
+      <div class="value pos" id="count-buy">—</div>
+      <div class="sub">今日篩選結果</div>
+    </div>
+    <div class="card">
+      <div class="label">WATCH 訊號</div>
+      <div class="value neutral" id="count-watch">—</div>
+      <div class="sub">關注但未達買入</div>
+    </div>
+    <div class="card">
+      <div class="label">掃描股票</div>
+      <div class="value" id="count-total">—</div>
+      <div class="sub">本次執行總數</div>
+    </div>
+  </div>
+
+  <!-- Toolbar: strategy selector + run button -->
+  <div class="toolbar">
+    <select class="input" id="strategy-select" onchange="onStrategyChange()">
+      <option value="">載入策略中…</option>
+    </select>
+    <button class="btn btn-primary" id="run-btn" onclick="doRun()">▶ 重新執行選股</button>
+    <span id="run-status" style="font-size:.8rem;color:#8b949e"></span>
+  </div>
+
+  <!-- Signals table -->
+  <div class="section">
+    <div class="section-header">
+      <h2>訊號列表</h2>
+    </div>
+    <div id="signals-container">
+      <div class="empty">按「重新執行選股」以取得最新訊號</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API_BASE = 'http://localhost:8000';
+
+// ── API helpers ──────────────────────────────────────────────────────────────
+
+async function apiFetch(path, opts = {}) {
+  const res = await fetch(API_BASE + path, opts);
+  if (!res.ok) throw new Error(`${path} → HTTP ${res.status}`);
+  return res.json();
+}
+
+// ── Data fetching ────────────────────────────────────────────────────────────
+
+async function fetchDashboardData() {
+  const [marketRes, signalsRes, regimeRes] = await Promise.all([
+    fetch(`${API_BASE}/api/market`),
+    fetch(`${API_BASE}/api/signals/latest`),
+    fetch(`${API_BASE}/api/regime`),
+  ]);
+
+  const market  = marketRes.ok  ? await marketRes.json()  : { bullish: false, note: '無法取得大盤資料' };
+  const signals = signalsRes.ok ? await signalsRes.json() : { results: [] };
+  const regime  = regimeRes.ok  ? await regimeRes.json()  : { regime: 'sideways' };
+
+  return { market, signals: signals.results || [], regime };
+}
+
+async function fetchStrategies() {
+  try {
+    const data = await apiFetch('/api/strategies');
+    return data.strategies || [];
+  } catch { return []; }
+}
+
+// ── Render helpers ───────────────────────────────────────────────────────────
+
+function regimeBadge(r) {
+  const map = {
+    bull:     ['badge-bull',     '多頭'],
+    bear:     ['badge-bear',     '空頭'],
+    sideways: ['badge-sideways', '盤整'],
+  };
+  const [cls, label] = map[r] || ['badge-skip', r || '—'];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function actionBadge(a) {
+  const map = {
+    BUY:   ['badge-buy',   'BUY'],
+    WATCH: ['badge-watch', 'WATCH'],
+    SKIP:  ['badge-skip',  'SKIP'],
+    ERROR: ['badge-error', 'ERR'],
+  };
+  const [cls, label] = map[a] || ['badge-skip', a || '—'];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function scoreClass(s) {
+  if (s >= 70) return 'score-high';
+  if (s >= 50) return 'score-mid';
+  return 'score-low';
+}
+
+function pct(v) {
+  if (v == null) return '—';
+  const n = (v * 100).toFixed(1);
+  return `<span class="${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n > 0 ? '+' : ''}${n}%</span>`;
+}
+
+function renderFactors(fd) {
+  if (!fd || !fd.used || fd.used.length === 0) return '';
+  const rows = fd.used.map(f => {
+    const w = Math.round(f.score * 100);
+    return `<div class="factor-row">
+      <code title="${f.name}">${f.name}</code>
+      <div class="factor-bar-bg"><div class="factor-bar-fg" style="width:${w}%"></div></div>
+      <span class="factor-score">${w}</span>
+    </div>`;
+  }).join('');
+  return `<div class="factor-bar-wrap">${rows}</div>`;
+}
+
+function renderSignals(results) {
+  const container = document.getElementById('signals-container');
+  if (!results || results.length === 0) {
+    container.innerHTML = '<div class="empty">無訊號資料。執行選股後會顯示結果。</div>';
+    return;
+  }
+
+  // Sort: BUY first, then WATCH, then SKIP/ERROR; within same action sort by score desc
+  const order = { BUY: 0, WATCH: 1, SKIP: 2, ERROR: 3 };
+  const sorted = [...results].sort((a, b) =>
+    (order[a.action] ?? 9) - (order[b.action] ?? 9) || (b.signal_score ?? 0) - (a.signal_score ?? 0)
+  );
+
+  let rows = '';
+  for (const r of sorted) {
+    if (r.action === 'ERROR') continue; // hide errors in main table, show count only
+    const factors = renderFactors(r.factor_details);
+    const comment = r.llm_comment ? `<div class="llm-comment">💬 ${r.llm_comment}</div>` : '';
+    const hasDetail = factors || comment;
+    const expandId = `exp-${r.stock_id}`;
+
+    rows += `<tr>
+      <td>${actionBadge(r.action)}</td>
+      <td>
+        <strong>${r.stock_id}</strong>
+        <span style="color:#8b949e;font-size:.8rem;margin-left:6px">${r.name || ''}</span>
+        ${r.regime ? `<span style="margin-left:6px">${regimeBadge(r.regime)}</span>` : ''}
+        ${hasDetail ? `
+          <details id="${expandId}">
+            <summary class="expand-btn" style="display:inline-block;margin-left:6px">▸ 因子</summary>
+            ${factors}${comment}
+          </details>` : ''}
+      </td>
+      <td class="score-cell ${scoreClass(r.signal_score ?? 0)}">${r.signal_score ?? '—'}</td>
+      <td>${r.entry_price != null ? r.entry_price.toFixed(2) : '—'}</td>
+      <td>${r.stop_loss_price != null ? r.stop_loss_price.toFixed(2) : '—'}</td>
+      <td>${r.target_price != null ? r.target_price.toFixed(2) : '—'}</td>
+      <td>${r.trend?.chg_5d != null ? pct(r.trend.chg_5d) : '—'}</td>
+      <td>${r.trend?.chg_20d != null ? pct(r.trend.chg_20d) : '—'}</td>
+    </tr>`;
+  }
+
+  container.innerHTML = `<table>
+    <thead><tr>
+      <th style="text-align:left">動作</th>
+      <th style="text-align:left">股票</th>
+      <th>分數</th>
+      <th>進場價</th>
+      <th>停損</th>
+      <th>目標</th>
+      <th>5日漲幅</th>
+      <th>20日漲幅</th>
+    </tr></thead>
+    <tbody>${rows || '<tr><td colspan="8" class="empty">無 BUY/WATCH 訊號</td></tr>'}</tbody>
+  </table>`;
+}
+
+// ── UI updates ───────────────────────────────────────────────────────────────
+
+function renderMarket(market) {
+  const el = document.getElementById('market-status');
+  const note = document.getElementById('market-note');
+  if (market.bullish) {
+    el.textContent = '🟢 多頭';
+    el.className = 'value pos';
+  } else {
+    el.textContent = '🔴 空頭';
+    el.className = 'value neg';
+  }
+  note.textContent = market.note || '';
+}
+
+function renderRegime(regime) {
+  const card = document.getElementById('regime-card');
+  const r = regime.regime || 'sideways';
+  card.innerHTML = `${regimeBadge(r)}${regime.as_of ? `<span style="font-size:.75rem;color:#8b949e">截至 ${regime.as_of}</span>` : ''}`;
+}
+
+function renderCounts(results) {
+  const counts = { BUY: 0, WATCH: 0, total: 0 };
+  for (const r of results) {
+    counts.total++;
+    if (r.action === 'BUY')   counts.BUY++;
+    if (r.action === 'WATCH') counts.WATCH++;
+  }
+  document.getElementById('count-buy').textContent   = counts.BUY;
+  document.getElementById('count-watch').textContent = counts.WATCH;
+  document.getElementById('count-total').textContent = counts.total;
+}
+
+function setError(msg) {
+  const el = document.getElementById('error-banner');
+  if (msg) { el.textContent = '⚠️ ' + msg; el.style.display = ''; }
+  else       el.style.display = 'none';
+}
+
+function setLastUpdate() {
+  const now = new Date();
+  document.getElementById('last-update').textContent =
+    `更新於 ${now.toLocaleDateString('zh-TW')} ${now.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+// ── Strategy selector ────────────────────────────────────────────────────────
+
+async function loadStrategies() {
+  const strategies = await fetchStrategies();
+  const sel = document.getElementById('strategy-select');
+  if (strategies.length === 0) {
+    sel.innerHTML = '<option value="">（無可用策略）</option>';
+    return;
+  }
+  sel.innerHTML = strategies.map(s =>
+    `<option value="${s.id}">${s.name || s.id}（${s.id}）</option>`
+  ).join('');
+}
+
+function onStrategyChange() {
+  // Auto-re-run when strategy changes (no confirmation needed per CLAUDE.md)
+}
+
+// ── Run ──────────────────────────────────────────────────────────────────────
+
+async function doRun() {
+  const btn = document.getElementById('run-btn');
+  const status = document.getElementById('run-status');
+  const strategyId = document.getElementById('strategy-select').value;
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="loading"></span>執行中…';
+  status.textContent = '正在掃描 watchlist，可能需要一兩分鐘…';
+  setError(null);
+
+  try {
+    const body = strategyId ? JSON.stringify({ strategy_id: strategyId }) : '{}';
+    const data = await apiFetch('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+
+    const results = data.results || [];
+    renderMarket(data.market || {});
+    renderCounts(results);
+    renderSignals(results);
+    setLastUpdate();
+    status.textContent = `完成！BUY: ${data.summary?.buy ?? 0}，WATCH: ${data.summary?.watch ?? 0}，共 ${results.length} 支`;
+  } catch (e) {
+    setError(`執行失敗：${e.message}。請確認後端伺服器是否運行中（uvicorn api.main:app）`);
+    status.textContent = '';
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '▶ 重新執行選股';
+  }
+}
+
+// ── Initial load ─────────────────────────────────────────────────────────────
+
+async function refreshAll() {
+  setError(null);
+  try {
+    const [{ market, signals, regime }] = await Promise.all([
+      fetchDashboardData(),
+      loadStrategies(),
+    ]);
+    renderMarket(market);
+    renderRegime(regime);
+    renderCounts(signals);
+    renderSignals(signals);
+    setLastUpdate();
+  } catch (e) {
+    setError(`無法連線到後端：${e.message}。請先啟動伺服器：uvicorn api.main:app --reload`);
+  }
+}
+
+// Start
+loadStrategies();
+refreshAll();
+</script>
+</body>
+</html>

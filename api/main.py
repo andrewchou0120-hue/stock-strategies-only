@@ -21,9 +21,11 @@ from __future__ import annotations
 import os
 import time
 import traceback
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -36,10 +38,16 @@ except ImportError:
 
 from stock_strategies import loader
 from stock_strategies.evaluate import evaluate
+from stock_strategies.evaluate_v2 import evaluate_v2
+from stock_strategies.loader import normalize_strategy_v2
 from stock_strategies.market import apply_market_filter, get_market_state
 from stock_strategies.sheet import read_watchlist
 
 from api.services.ai_generator import generate_strategy_with_ai
+
+# ── In-memory stores ──────────────────────────────────────────────────────────
+_latest_signals: dict = {}          # 最新一次 /api/run 的結果快取
+_research_jobs: dict[str, dict] = {}  # job_id → {status, result, error}
 
 app = FastAPI(title="Stock Strategies API", version="1.0.0")
 
@@ -166,10 +174,15 @@ def run(payload: RunIn):
         market_state = {"bullish": True, "note": "已關閉大盤濾鏡"}
 
     results = []
+    strategy_v2 = normalize_strategy_v2(strategy)
+    use_v2 = strategy_v2.get("schema_version") == "v2" or bool(strategy_v2.get("factors"))
     for row in wl:
         sid = str(row["stock_id"])
         name = row.get("name", "")
-        r = evaluate(sid, name, strategy=strategy)
+        if use_v2:
+            r = evaluate_v2(sid, name, strategy_v2)
+        else:
+            r = evaluate(sid, name, strategy=strategy)
         if r:
             results.append(r)
         time.sleep(0.4)
@@ -182,7 +195,7 @@ def run(payload: RunIn):
     order = {"BUY": 0, "WATCH": 1, "SKIP": 2, "ERROR": 3}
     results.sort(key=lambda x: (order.get(x.get("action"), 4), -x.get("signal_score", 0)))
 
-    return {
+    payload = {
         "strategy": {"id": strategy["id"], "name": strategy["name"]},
         "market": market_state,
         "downgraded": downgraded,
@@ -194,4 +207,97 @@ def run(payload: RunIn):
             "error": sum(1 for r in results if r.get("action") == "ERROR"),
         },
         "results": results,
+        "ts": int(time.time()),
     }
+    _latest_signals.update(payload)
+    return payload
+
+
+# ── V2 新端點 ─────────────────────────────────────────────────────────────────
+
+
+@app.get("/api/factors")
+def list_factors_endpoint(school: Optional[str] = None):
+    """列出所有 29 因子（含 school / description）。"""
+    from stock_strategies.factors import list_factors
+    return {"factors": list_factors(school=school)}
+
+
+@app.get("/api/regime")
+def current_regime():
+    """目前大盤 regime（bull / sideways / bear）。"""
+    try:
+        from stock_strategies import datasources as ds
+        from stock_strategies.regime import regime_classify
+        import pandas as pd
+        from datetime import date
+
+        today = str(date.today())
+        start = "2023-01-01"
+        index_df = ds.get_index_history("TAIEX", start)
+        if index_df is None or index_df.empty:
+            return {"regime": "sideways", "note": "大盤資料不可用"}
+        regime = regime_classify(index_df, pd.Timestamp(today))
+        return {"regime": regime, "as_of": today}
+    except Exception as e:
+        return {"regime": "sideways", "error": str(e)}
+
+
+@app.get("/api/signals/latest")
+def signals_latest():
+    """最新一次 /api/run 的快取結果（尚未跑過則回空）。"""
+    if not _latest_signals:
+        return {"results": [], "summary": {}, "note": "尚未執行過選股，請先呼叫 POST /api/run"}
+    return _latest_signals
+
+
+class ResearchIn(BaseModel):
+    stock_ids: list[str]
+    as_of: Optional[str] = None
+    output_path: Optional[str] = None
+
+
+def _run_research_job(job_id: str, stock_ids: list[str], as_of: str, output_path: Optional[str]) -> None:
+    """背景執行 run_research，結果存入 _research_jobs。"""
+    _research_jobs[job_id]["status"] = "running"
+    try:
+        from research.workflow import run_research
+        result = run_research(stock_ids, as_of=as_of, output_path=output_path)
+        _research_jobs[job_id].update({"status": "done", "result": result})
+    except Exception as e:
+        _research_jobs[job_id].update({"status": "failed", "error": str(e)})
+
+
+@app.post("/api/research")
+def trigger_research(payload: ResearchIn, background_tasks: BackgroundTasks):
+    """觸發多 AI 研發 Workflow（非同步，立即回傳 job_id）。"""
+    from datetime import date
+    job_id = uuid.uuid4().hex[:12]
+    as_of = payload.as_of or str(date.today())
+    _research_jobs[job_id] = {"status": "pending", "result": None, "error": None}
+    background_tasks.add_task(
+        _run_research_job, job_id, payload.stock_ids, as_of, payload.output_path
+    )
+    return {"job_id": job_id, "status": "pending", "stock_ids": payload.stock_ids, "as_of": as_of}
+
+
+@app.get("/api/research/status/{job_id}")
+def research_status(job_id: str):
+    """查詢研發任務進度。"""
+    job = _research_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, f"找不到 job_id: {job_id}")
+    return {"job_id": job_id, **job}
+
+
+@app.get("/api/performance")
+def performance():
+    """從 Google Sheet 讀取 Performance 分頁。"""
+    try:
+        from stock_strategies.sheet import read_performance
+        from stock_strategies.performance import summary as perf_summary
+        data = read_performance()
+        stats = perf_summary(data) if data else {}
+        return {"records": data, "summary": stats}
+    except Exception as e:
+        return {"records": [], "summary": {}, "error": str(e)}
