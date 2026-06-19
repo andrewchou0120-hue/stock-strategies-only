@@ -28,6 +28,8 @@ from stock_strategies.sheet import (
     write_performance,
 )
 from stock_strategies.evaluate import evaluate
+from stock_strategies.evaluate_v2 import evaluate_v2
+from stock_strategies.loader import normalize_strategy_v2
 from stock_strategies.notify import send_telegram, format_messages
 from stock_strategies.market import get_market_state, apply_market_filter
 from stock_strategies.night_session import (
@@ -74,8 +76,15 @@ def main():
     for i, row in enumerate(watchlist, 1):
         sid = str(row["stock_id"])
         name = row.get("name", "")
+        strategy = row.get("strategy") or {}
         print(f"[{i}/{len(watchlist)}] {sid} {name}")
-        r = evaluate(sid, name)
+        # 自動偵測策略版本（v1/v2）
+        strategy_v2 = normalize_strategy_v2(strategy) if strategy else {}
+        use_v2 = strategy_v2.get("schema_version") == "v2" or bool(strategy_v2.get("factors"))
+        if use_v2:
+            r = evaluate_v2(sid, name, strategy_v2)
+        else:
+            r = evaluate(sid, name, strategy or None)
         if r:
             results.append(r)
         time.sleep(0.6)

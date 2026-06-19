@@ -23,6 +23,10 @@ MIN_PRICE_ROWS = 60               # 少於此列數視為新股／資料不足
 # 台指期在 FinMind 的 data_id（夜盤盤前快報用）
 FUTURES_ID = "TX"
 
+# ── LLM 解說員（P6）──
+ENABLE_LLM_COMMENT = os.environ.get("ENABLE_LLM_COMMENT", "false").lower() == "true"
+LLM_COMMENT_MODEL = os.environ.get("LLM_COMMENT_MODEL", "claude-sonnet-4-6")
+
 CONFIG = {
     "eps_threshold": 5.0,
     "roe_threshold": 15.0,
