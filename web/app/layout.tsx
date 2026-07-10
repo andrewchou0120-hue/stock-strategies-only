@@ -12,6 +12,7 @@ const navItems = [
   { href: "/strategies", label: "策略庫" },
   { href: "/strategies/new", label: "新建策略" },
   { href: "/strategies/ai", label: "AI 生策略" },
+  { href: "/balance-sheet", label: "資產負債表" },
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
